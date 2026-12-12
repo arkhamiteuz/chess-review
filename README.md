@@ -17,6 +17,12 @@ four layers:
 - **GPT-6 Luna** (optional) — coach notes grounded strictly in the computed
   facts: game story, turning points with findability context, one exercise.
 
+## Preview
+
+![Chess Review interface](docs/preview.jpg)
+
+The local web interface lists recent games by username and accepts direct game links. See Usage and Setup notes to run a review.
+
 ## Usage
 
 ```bash
