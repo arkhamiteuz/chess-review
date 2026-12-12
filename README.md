@@ -10,8 +10,10 @@ move choice — for **findability**: the probability that a player at 800 /
 into two very different lessons: *you should have seen that* vs. *only an
 engine finds that*.
 
-Free, local, no account. Your games never leave your machine (except the
-optional coach/motif layers below, which you wire up yourself).
+Free, local, no account, no daily limit — chess.com's free plan allows
+one full Game Review a day; this reviews as many games as you have.
+Your games never leave your machine (except the optional coach/motif
+layers below, which you wire up yourself).
 
 **[▶ Open the live demo](https://arkhamiteuz.github.io/chess-review/)** —
 Stockfish review in your browser, no install. The demo is the Stockfish
