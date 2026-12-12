@@ -391,15 +391,19 @@ def render_html(rep, luna_text=None):
                         f'typical for a beginner {int(r["decision"]["typical_for_beginner"]*100)}%</p>' if r.get("decision") else '')
                      + '</div></div>')
     luna_html = f'<div style="background:#1f2a1f;padding:16px;border-radius:8px;white-space:pre-wrap">{luna_text}</div>' if luna_text else ""
-    return f"""<!DOCTYPE html><html lang="uz"><head><meta charset="utf-8"><title>Review: {rep['white']} vs {rep['black']}</title>
+    def fmt_counts(c):
+        order = ["brilliant","best","excellent","good","inaccuracy","mistake","blunder"]
+        return " · ".join(f"{c[k]} {k}" for k in order if c.get(k)) or "—"
+    coach_section = f"<h2>Coach notes</h2>{luna_html}" if luna_text else ""
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Review: {rep['white']} vs {rep['black']}</title>
 <style>body{{font-family:system-ui;background:#161512;color:#eee;max-width:860px;margin:24px auto;padding:0 16px}}
 table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{padding:4px 8px;border-bottom:1px solid #333;text-align:left}}</style></head>
 <body><h1>{rep['white']} ({rep['ratings']['white']}) vs {rep['black']} ({rep['ratings']['black']}) — {rep['result']}</h1>
 <p>{h.get('Event','')} · {h.get('Date','')} · {h.get('ECO','')} {h.get('Opening','')}</p>
 <p><b>Accuracy:</b> White {rep['accuracy']['white']}% · Black {rep['accuracy']['black']}% &nbsp;|&nbsp;
-<b>White:</b> {rep['counts']['white']} &nbsp; <b>Black:</b> {rep['counts']['black']}</p>
+<b>White:</b> {fmt_counts(rep['counts']['white'])} &nbsp;|&nbsp; <b>Black:</b> {fmt_counts(rep['counts']['black'])}</p>
 {eval_graph(rep['evals_cp_white'])}
-<h2>Coach notes (Luna)</h2>{luna_html or '<p style="color:#999">Not generated yet</p>'}
+{coach_section}
 <h2>Turning points</h2>{key_html or '<p>No major mistakes.</p>'}
 <h2>All moves</h2>
 <table><tr><th>#</th><th>Move</th><th>Class</th><th>Eval</th><th>Win% loss</th><th>Best</th>
