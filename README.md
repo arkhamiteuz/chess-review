@@ -16,8 +16,9 @@ Your games never leave your machine (except the optional coach/motif
 layers below, which you wire up yourself).
 
 **[▶ Open the live demo](https://arkhamiteuz.github.io/chess-review/)** —
-Stockfish review in your browser, no install. The demo is the Stockfish
-layer only; Maia findability runs in the full local version below.
+Stockfish review **and Maia-3 findability** in your browser, no install.
+The demo scores findability at turning points; the full local version
+below adds per-move human context, motif tags and coach notes.
 
 ![Demo report](docs/demo.gif)
 
@@ -73,10 +74,11 @@ Other entry points:
 .venv/bin/python review.py analyze-pgn game.pgn
 ```
 
-The [live demo](https://arkhamiteuz.github.io/chess-review/) runs the
-Stockfish layer in your browser. The full version — Maia findability,
-motif tags, coach notes — is local by design; setup below is the honest
-cost of running it.
+The [live demo](https://arkhamiteuz.github.io/chess-review/) runs
+Stockfish and Maia-3 findability in your browser (the 10.8 MB fp16 Maia
+weights load once from Hugging Face and are cached; they are not in this
+repo). The full version — per-move human context, motif tags, coach
+notes — is local; setup below is the honest cost of running it.
 
 ## Setup notes
 
@@ -122,9 +124,10 @@ Optional layers (off by default):
   findability layer, not a clone of their score.
 - Findability is a model estimate, not a measurement of you. Treat
   "1200: 9%" as "players around 1200 rarely find this", not a verdict.
-- Setup is not one-click: Stockfish and the Maia ONNX export are external
-  downloads with their own licenses. `setup.sh` gets you most of the way;
-  the web demo needs no setup at all.
+- Local setup is not one-click: Stockfish and the Maia ONNX export are
+  external downloads with their own licenses. `setup.sh` gets you most of
+  the way; the web demo needs no setup at all (it fetches the Maia weights
+  from Hugging Face on first use).
 - The web UI is a minimal local page, not a polished app. The HTML report
   is the main output.
 - Analysis takes roughly half a second per move on a typical machine.

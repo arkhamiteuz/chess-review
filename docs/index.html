@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chess-review — web demo</title>
-<meta name="description" content="Free chess game review in your browser: Stockfish move classification, accuracy, eval graph and turning points for any chess.com game or PGN.">
+<meta name="description" content="Free chess game review in your browser: Stockfish move classification and accuracy, plus Maia-3 human findability — would a player at your rating find the best move? Any chess.com game or PGN.">
 <style>
   :root{
     --bg:#161512; --panel:#201e1a; --panel2:#26241f; --line:#35322b;
@@ -102,6 +102,20 @@
   .moves td.mv:hover{background:var(--panel2)}
   .moves td.mv.cur{background:#33301f;box-shadow:inset 2px 0 0 var(--accent)}
   .moves .mark{font-weight:800;margin-left:5px;font-size:12px}
+  .turning{margin-bottom:14px}
+  .turning h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:600}
+  .tp{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;background:var(--panel2)}
+  .tp:hover{border-color:var(--muted)}
+  .tp.cur{border-color:var(--accent-dim)}
+  .tp .head{font-size:13.5px;margin-bottom:7px}
+  .tp .head .cls{font-weight:700;text-transform:capitalize}
+  .tp .head .dim{color:var(--muted)}
+  .ladder{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .ladder .cell{font-size:11px;color:var(--muted)}
+  .ladder .bar{height:5px;background:#3a3833;border-radius:3px;overflow:hidden;margin:3px 0}
+  .ladder .bar i{display:block;height:100%;background:var(--accent)}
+  .ladder .pct{font-size:13px;font-weight:700;color:var(--text)}
+  .maiaNote{font-size:12px;color:var(--muted);line-height:1.55;margin-top:2px}
   footer{margin-top:28px;color:var(--muted);font-size:13px;line-height:1.65;border-top:1px solid var(--line);padding-top:16px}
   @media (max-width:860px){
     .stage{grid-template-columns:1fr}
@@ -116,11 +130,13 @@
     <h1>chess-review<span class="dot">.</span></h1>
     <span class="tagline">Game review that knows what a human would find.</span>
   </header>
-  <p class="honest"><b>Web demo — Stockfish layer only.</b> This page runs Stockfish 10
-    (full strength, no Elo limit) in your browser: move classification, accuracy, eval graph,
-    turning points. The <a href="https://github.com/arkhamiteuz/chess-review">full local version</a>
-    adds the part engines can't tell you — Maia-3 human <i>findability</i> (would a player at your
-    rating ever find the best move?), Decision-1 motif tags and coach notes. Free, local, no account.</p>
+  <p class="honest"><b>Web demo — Stockfish + Maia-3 findability, in your browser.</b>
+    Stockfish 10 (full strength, no Elo limit) classifies every move; then
+    <a href="https://github.com/CSSLab/maia3">Maia-3</a>, a model of human move choice, scores each
+    turning point: the probability a player at 800 / 1200 / 1600 / 2000 would find the engine's
+    best move. The Maia model (10.8&nbsp;MB) downloads once on your first analysis and is cached.
+    The <a href="https://github.com/arkhamiteuz/chess-review">full local version</a> adds per-move
+    human context, Decision-1 motif tags and coach notes. Free, no account, nothing uploaded.</p>
 
   <section class="controls">
     <div>
@@ -181,14 +197,18 @@
       <svg id="graph" viewBox="0 0 100 30" preserveAspectRatio="none" title="White win % over the game — click to jump"></svg>
       <div class="moveInfo" id="moveInfo"><span class="dim">Load a game, then step through it with
         ← → keys. The green arrow shows the engine's best move when the played move differed.</span></div>
+      <div class="turning" id="turning" style="display:none"></div>
       <div class="moves" id="moves"><table><tbody id="moveRows"></tbody></table></div>
     </aside>
   </div>
 
   <footer>
-    Web demo — Stockfish layer only, running entirely in your browser (Stockfish 10 via CDN,
-    depth 14, full strength). Move classes and accuracy use the Lichess win% formula, so numbers
-    won't match chess.com exactly. The full local version adds Maia-3 human findability,
+    Web demo running entirely in your browser: Stockfish 10 via CDN (depth 14, full strength)
+    plus Maia-3 5M findability at turning points (fp16 ONNX loaded from
+    <a href="https://huggingface.co/bqrio/maia3-onnx">Hugging Face</a>, AGPL-3.0, cached after
+    first download; ladder ratings are on the Lichess scale). Move classes and accuracy use the
+    Lichess win% formula, so numbers won't match chess.com exactly, and findability is a model
+    estimate, not a measurement. The full local version adds per-move human context,
     Gemini Decision-1 motif tags and coach notes:
     <a href="https://github.com/arkhamiteuz/chess-review">github.com/arkhamiteuz/chess-review</a>
     (MIT). Not affiliated with chess.com, Lichess, or the Maia project.
@@ -296,6 +316,133 @@ function analyzeFen(fen){
   });
 }
 
+
+/* ---------- Maia-3 findability (onnxruntime-web, lazy-loaded) ---------- */
+const MAIA_MODEL_URL = "https://huggingface.co/bqrio/maia3-onnx/resolve/main/maia3-5m.fp16.onnx";
+const ORT_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.mjs";
+const ORT_WASM_PATH = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+const LADDER = [800, 1200, 1600, 2000];
+let maiaSession = null, maiaLoadPromise = null, maiaFailed = false;
+
+function maiaTokens(fen){
+  // 64x12 piece one-hot, board mirrored when Black to move (matches review.py)
+  const [placement, turn] = fen.split(" ");
+  const order = {p:0,n:1,b:2,r:3,q:4,k:5};
+  const tokens = new Float32Array(64 * 12);
+  const blackToMove = turn === "b";
+  placement.split("/").forEach((rowStr, br) => { // br 0 = rank 8
+    let file = 0;
+    for (const ch of rowStr){
+      if (/\d/.test(ch)){ file += +ch; continue; }
+      const rank = 7 - br; // 0 = rank 1
+      const sqRank = blackToMove ? 7 - rank : rank;
+      const wasBlack = ch === ch.toLowerCase();
+      const isBlackOnBoard = blackToMove ? !wasBlack : wasBlack;
+      tokens[(sqRank * 8 + file) * 12 + order[ch.toLowerCase()] + (isBlackOnBoard ? 6 : 0)] = 1;
+      file++;
+    }
+  });
+  return tokens;
+}
+function vocabIndex(uci, blackToMove){
+  // Maia move vocab: from-square major (rank,file), then to-square; promotions after 4096
+  let [f1,r1,f2,r2] = [uci.charCodeAt(0)-97, +uci[1]-1, uci.charCodeAt(2)-97, +uci[3]-1];
+  if (blackToMove){ r1 = 7 - r1; r2 = 7 - r2; }
+  if (uci[4]){ // promotion: files x files x qrbn, from rank 7 in mover orientation
+    return 4096 + (f1 * 8 + f2) * 4 + "qrbn".indexOf(uci[4]);
+  }
+  return ((r1 * 8 + f1) * 8 + r2) * 8 + f2;
+}
+async function loadMaia(){
+  if (maiaSession) return maiaSession;
+  if (maiaFailed) throw new Error("Maia unavailable");
+  if (!maiaLoadPromise){
+    maiaLoadPromise = (async () => {
+      const ort = await import(ORT_URL);
+      ort.env.wasm.wasmPaths = ORT_WASM_PATH;
+      ort.env.wasm.numThreads = 1;
+      let model = MAIA_MODEL_URL;
+      try { // cache the 10.8 MB weights after first download
+        const cache = await caches.open("chess-review-maia-v1");
+        let res = await cache.match(MAIA_MODEL_URL);
+        if (!res){
+          res = await fetch(MAIA_MODEL_URL);
+          if (!res.ok) throw new Error("model download " + res.status);
+          await cache.put(MAIA_MODEL_URL, res.clone());
+        }
+        model = await res.arrayBuffer();
+      } catch(e){ /* fall back to direct URL load */ }
+      maiaSession = await ort.InferenceSession.create(model,
+        {graphOptimizationLevel:"basic", executionProviders:["wasm"]});
+      maiaSession.__ort = ort;
+      return maiaSession;
+    })().catch(e => { maiaFailed = true; maiaLoadPromise = null; throw e; });
+  }
+  return maiaLoadPromise;
+}
+async function maiaLadder(fen, bestUci){
+  // {800: p, 1200: p, ...} probability a human at each rating plays bestUci
+  const session = await loadMaia();
+  const ort = session.__ort;
+  const probe = new Chess(fen);
+  const blackToMove = probe.turn() === "b";
+  const legal = probe.moves({verbose:true}).map(m => m.from + m.to + (m.promotion || ""));
+  const tokens = maiaTokens(fen);
+  const runOne = async elo => {
+    const out = await session.run({
+      tokens: new ort.Tensor("float32", tokens, [1,64,12]),
+      elo_self: new ort.Tensor("float32", new Float32Array([elo]), [1]),
+      elo_oppo: new ort.Tensor("float32", new Float32Array([elo]), [1]),
+    });
+    return out.logits_move.data;
+  };
+  let logitsList;
+  try { // one batched run for the whole ladder
+    const batchTokens = new Float32Array(LADDER.length * 64 * 12);
+    LADDER.forEach((_,i) => batchTokens.set(tokens, i * 64 * 12));
+    const out = await session.run({
+      tokens: new ort.Tensor("float32", batchTokens, [LADDER.length,64,12]),
+      elo_self: new ort.Tensor("float32", new Float32Array(LADDER), [LADDER.length]),
+      elo_oppo: new ort.Tensor("float32", new Float32Array(LADDER), [LADDER.length]),
+    });
+    const data = out.logits_move.data;
+    logitsList = LADDER.map((_,i) => data.subarray(i * 4352, (i + 1) * 4352));
+  } catch(e){
+    logitsList = [];
+    for (const elo of LADDER) logitsList.push(await runOne(elo));
+  }
+  const ladder = {};
+  LADDER.forEach((elo, i) => {
+    const lg = logitsList[i];
+    const legalLogits = legal.map(u => lg[vocabIndex(u, blackToMove)]);
+    const max = Math.max(...legalLogits);
+    const sum = legalLogits.reduce((s,v) => s + Math.exp(v - max), 0);
+    ladder[elo] = Math.exp(lg[vocabIndex(bestUci, blackToMove)] - max) / sum;
+  });
+  return ladder;
+}
+window.__maiaLadder = maiaLadder;
+async function addFindability(rows){
+  const key = rows.filter(r => ((r.winLoss >= 8 && !r.isBest) || r.cls === "brilliant") && r.bestUci)
+    .sort((a,b) => b.winLoss - a.winLoss).slice(0, 8);
+  if (!key.length) return {ok:true, count:0};
+  const t0 = performance.now();
+  setStatus(maiaSession ? "Scoring findability with Maia-3…"
+    : "Loading Maia-3 findability model (10.8 MB, first time only)…");
+  for (const r of key) r.ladder = await maiaLadder(r.fenBefore, r.bestUci);
+  const secs = (performance.now() - t0) / 1000;
+  window.__maia = {ok:true, seconds:+secs.toFixed(2),
+    ladders:Object.fromEntries(key.map(r => [r.ply, r.ladder]))};
+  return {ok:true, count:key.length, seconds:secs};
+}
+function ladderHtml(ladder){
+  return `<div class="ladder">` + LADDER.map(elo => {
+    const pct = Math.round((ladder[elo] || 0) * 100);
+    return `<div class="cell">${elo}<div class="bar"><i style="width:${Math.max(pct, ladder[elo] > 0 ? 2 : 0)}%"></i></div>` +
+      `<span class="pct">${pct}%</span></div>`;
+  }).join("") + `</div>`;
+}
+
 /* ---------- Game loading + analysis ---------- */
 async function analyzePgn(pgn, label){
   if (analyzing) return;
@@ -358,8 +505,19 @@ async function analyzePgn(pgn, label){
     game = {headers, rows, evals, startFen:fens[0]};
     cur = rows.length;
     renderAll();
+    let maiaNote = "";
+    try {
+      const m = await addFindability(rows);
+      if (m.count) maiaNote = ` Findability scored at ${m.count} turning point${m.count > 1 ? "s" : ""}.`;
+      game.maiaOk = true;
+    } catch(e){
+      game.maiaOk = false;
+      window.__maia = {ok:false, error:String(e && e.message || e)};
+      maiaNote = " Maia-3 could not load, so findability is unavailable — Stockfish review only.";
+    }
+    renderAll();
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    setStatus(`Done in ${secs}s — ${rows.length} moves analyzed locally. Step through with ← →.`);
+    setStatus(`Done in ${secs}s — ${rows.length} moves analyzed locally.${maiaNote} Step through with ← →.`);
     window.__analysisDone = {moves: rows.length, seconds: +secs,
       accWhite: accuracyOf(rows.filter(r => r.color === "w")),
       accBlack: accuracyOf(rows.filter(r => r.color === "b"))};
@@ -465,6 +623,32 @@ function renderPanel(){
     `<line x1="0" y1="15" x2="100" y2="15" stroke="#3a3833" stroke-width=".4"/>` +
     `<polyline points="${pts}" fill="none" stroke="#81b64c" stroke-width="1.1" vector-effect="non-scaling-stroke"/>` +
     `<line x1="${cx}" y1="0" x2="${cx}" y2="30" stroke="#ece9e2" stroke-width=".5" opacity=".65"/>`;
+  // turning points with findability ladders
+  const tpEl = $("turning");
+  const tps = game.rows.filter(r => r.ladder).sort((a,b) => a.ply - b.ply);
+  if (tps.length){
+    tpEl.style.display = "block";
+    tpEl.innerHTML = `<h3>Turning points — would a human find the best move?</h3>` +
+      tps.map(r =>
+        `<div class="tp${r.ply === cur ? " cur" : ""}" data-ply="${r.ply}">` +
+        `<div class="head"><b>${r.moveNo}${r.color === "w" ? "." : "…"}</b> ${r.san} ` +
+        `<span class="cls" style="color:${CLASS_COLOR[r.cls]}">${r.cls}</span> ` +
+        `<span class="dim">· best was <b style="color:var(--text)">${r.bestSan}</b> · ` +
+        `findability by rating</span></div>${ladderHtml(r.ladder)}</div>`).join("") +
+      `<p class="maiaNote">Findability = Maia-3 estimate of how often a player at that ` +
+      `(Lichess-scale) rating plays the engine's move. Near 0% at every level: only an engine ` +
+      `finds it. High at your level: that's the lesson.</p>`;
+    tpEl.querySelectorAll(".tp").forEach(el =>
+      el.addEventListener("click", () => goTo(+el.dataset.ply)));
+  } else if (game.maiaOk === false){
+    tpEl.style.display = "block";
+    tpEl.innerHTML = `<h3>Turning points</h3><p class="maiaNote">Maia-3 findability could not ` +
+      `load (network or browser limit), so this review is Stockfish-only. Reload to retry, or ` +
+      `use the <a href="https://github.com/arkhamiteuz/chess-review">full local version</a>.</p>`;
+  } else {
+    tpEl.style.display = "none";
+    tpEl.innerHTML = "";
+  }
   // move list
   const tbody = $("moveRows"); tbody.innerHTML = "";
   for (let i = 0; i < game.rows.length; i += 2){
@@ -494,7 +678,9 @@ function renderPanel(){
       (r.winLoss >= 1 ? ` (−${r.winLoss.toFixed(0)})` : "") +
       ` · Eval ${fmtEval(r.evalAfter)}` +
       (r.bestSan && !r.isBest ? ` · Best was <b style="color:var(--text)">${r.bestSan}</b> (green arrow)` :
-        r.isBest ? ` · Engine's top choice` : "") + `</span>`;
+        r.isBest ? ` · Engine's top choice` : "") + `</span>` +
+      (r.ladder ? `<div style="margin-top:9px"><span class="dim">Findability of ${r.bestSan} by rating:</span>` +
+        ladderHtml(r.ladder) + `</div>` : "");
   }
 }
 function renderAll(){ renderBoard(); renderPanel(); }
