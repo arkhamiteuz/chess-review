@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+reports/
+stockfish/
+models/
+*.onnx
+.env
