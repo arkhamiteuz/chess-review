@@ -13,6 +13,10 @@ engine finds that*.
 Free, local, no account. Your games never leave your machine (except the
 optional coach/motif layers below, which you wire up yourself).
 
+**[▶ Open the live demo](https://arkhamiteuz.github.io/chess-review/)** —
+Stockfish review in your browser, no install. The demo is the Stockfish
+layer only; Maia findability runs in the full local version below.
+
 ![Demo report](docs/demo.gif)
 
 *Report for a classic 1858 game: accuracy, eval graph, turning points with
@@ -67,8 +71,10 @@ Other entry points:
 .venv/bin/python review.py analyze-pgn game.pgn
 ```
 
-There is no hosted demo — this is a local tool by design. The GIF above is
-a real report; setup below is the honest cost of running it.
+The [live demo](https://arkhamiteuz.github.io/chess-review/) runs the
+Stockfish layer in your browser. The full version — Maia findability,
+motif tags, coach notes — is local by design; setup below is the honest
+cost of running it.
 
 ## Setup notes
 
@@ -115,7 +121,8 @@ Optional layers (off by default):
 - Findability is a model estimate, not a measurement of you. Treat
   "1200: 9%" as "players around 1200 rarely find this", not a verdict.
 - Setup is not one-click: Stockfish and the Maia ONNX export are external
-  downloads with their own licenses. `setup.sh` gets you most of the way.
+  downloads with their own licenses. `setup.sh` gets you most of the way;
+  the web demo needs no setup at all.
 - The web UI is a minimal local page, not a polished app. The HTML report
   is the main output.
 - Analysis takes roughly half a second per move on a typical machine.
