@@ -17,6 +17,8 @@ layers below, which you wire up yourself).
 
 **[▶ Open the live demo](https://arkhamiteuz.github.io/chess-review/)** —
 Stockfish review **and Maia-3 findability** in your browser, no install.
+Import recent games by **chess.com or Lichess username**, paste a Lichess
+game link, or drop in any PGN.
 The demo scores findability at turning points; the full local version
 below adds per-move human context, motif tags and coach notes.
 
@@ -39,7 +41,8 @@ findability ladders, and a per-move table.*
   back rank, …).
 - **Any chess.com game** — by username (latest game or pick from recent
   games), by game URL — including bot/computer games, which aren't in the
-  public archive — or from a local PGN file.
+  public archive — or from a local PGN file. The web demo also imports
+  **Lichess** games by username or game link.
 - **Optional layers** — Gemini Decision-1 motif tags with calibrated
   probabilities, and LLM coach notes grounded strictly in the computed
   numbers. Both go through small helper scripts you provide; no API keys
@@ -107,7 +110,9 @@ Optional layers (off by default):
 ## How it works
 
 - Games come from the chess.com Published-Data API (`api.chess.com/pub`);
-  bot/computer games are read from the analysis page's embedded PGN.
+  bot/computer games are read from the analysis page's embedded PGN. The
+  web demo's Lichess import uses the public Lichess API
+  (`lichess.org/api/games/user/<username>`, NDJSON with `pgnInJson`).
 - Each position is analyzed by Stockfish (depth 18, multipv 2 — the gap to
   the second line flags "only moves"). Win% uses the Lichess formula
   `50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1)`; classification is by

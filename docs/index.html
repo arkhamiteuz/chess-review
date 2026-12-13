@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chess-review — web demo</title>
-<meta name="description" content="Free chess game review in your browser: Stockfish move classification and accuracy, plus Maia-3 human findability — would a player at your rating find the best move? Any chess.com game or PGN.">
+<meta name="description" content="Free chess game review in your browser: Stockfish move classification and accuracy, plus Maia-3 human findability — would a player at your rating find the best move? Any chess.com or Lichess game, or a PGN.">
 <style>
   :root{
     --bg:#161512; --panel:#201e1a; --panel2:#26241f; --line:#35322b;
@@ -42,6 +42,11 @@
   button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
   button.ghost:hover{border-color:var(--muted);background:var(--panel2)}
   .hint{font-size:12px;color:var(--muted);margin-top:7px;line-height:1.5}
+  .platforms{display:flex;gap:6px;margin-bottom:8px}
+  .platforms button{flex:1;padding:7px 10px;font-size:13px;background:transparent;
+    color:var(--muted);border:1px solid var(--line)}
+  .platforms button:hover{background:var(--panel2);color:var(--text)}
+  .platforms button.active{background:var(--accent);color:#141a0e;border-color:var(--accent)}
   #gameList{margin-top:8px;display:none}
   #status{font-size:13px;color:var(--muted);min-height:18px;margin:0 0 14px}
   #status.error{color:#e08a84}
@@ -140,23 +145,28 @@
 
   <section class="controls">
     <div>
-      <h2>chess.com username</h2>
+      <h2>Import a game</h2>
+      <div class="platforms" role="tablist" aria-label="Platform">
+        <button type="button" id="platChesscom" class="active">chess.com</button>
+        <button type="button" id="platLichess">Lichess</button>
+      </div>
       <div class="row">
-        <input type="text" id="username" placeholder="e.g. hikaru" autocomplete="off" spellcheck="false">
+        <input type="text" id="username" placeholder="chess.com username, e.g. hikaru" autocomplete="off" spellcheck="false">
         <button id="fetchBtn">Fetch games</button>
       </div>
       <select id="gameList" aria-label="Recent games"></select>
-      <div class="hint">Recent games come from the public chess.com API, straight from your browser.</div>
+      <div class="hint" id="fetchHint">Recent games come from the public chess.com API, straight from your browser.</div>
     </div>
     <div>
-      <h2>Or paste a PGN</h2>
+      <h2>Or paste a PGN / game link</h2>
       <textarea id="pgn" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 …" spellcheck="false"></textarea>
       <div class="row" style="margin-top:8px">
         <button id="pgnBtn">Analyze PGN</button>
         <button id="sampleBtn" class="ghost">▶ Sample game (1858)</button>
       </div>
-      <div class="hint">Bot/computer game links can't be fetched from a static page (CORS) —
-        open the game on chess.com, copy its PGN, and paste it here.</div>
+      <div class="hint">A Lichess game link (lichess.org/…) works here too. chess.com
+        bot/computer game links can't be fetched from a static page (CORS) — open the
+        game on chess.com, copy its PGN, and paste it here.</div>
     </div>
   </section>
 
@@ -709,40 +719,112 @@ $("graph").addEventListener("click", e => {
 
 /* ---------- Inputs ---------- */
 $("sampleBtn").onclick = () => analyzePgn(SAMPLE_PGN, "the sample game");
-$("pgnBtn").onclick = () => {
-  const pgn = $("pgn").value.trim();
-  if (!pgn){ setStatus("Paste a PGN first — or try the sample game.", true); return; }
-  analyzePgn(pgn, "your PGN");
+$("pgnBtn").onclick = async () => {
+  const text = $("pgn").value.trim();
+  if (!text){ setStatus("Paste a PGN or a Lichess game link first — or try the sample game.", true); return; }
+  const lichess = text.match(/lichess\.org\/(?:game\/export\/)?([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:[/#?\s]|$)/);
+  if (lichess){
+    setStatus("Fetching that Lichess game…");
+    try {
+      const res = await fetch(`https://lichess.org/game/export/${lichess[1]}?clocks=false&evals=false`,
+        {headers: {"Accept": "application/x-chess-pgn"}});
+      if (res.status === 404) throw new Error("no Lichess game with that link");
+      if (!res.ok) throw new Error("Lichess API returned " + res.status);
+      analyzePgn(await res.text(), "your Lichess game");
+    } catch(e){
+      setStatus("Fetch failed: " + e.message + ". You can still paste the PGN.", true);
+    }
+    return;
+  }
+  analyzePgn(text, "your PGN");
 };
+
+let platform = "chesscom";
+function setPlatform(next){
+  platform = next;
+  $("platChesscom").classList.toggle("active", next === "chesscom");
+  $("platLichess").classList.toggle("active", next === "lichess");
+  $("username").placeholder = next === "lichess"
+    ? "Lichess username, e.g. DrNykterstein" : "chess.com username, e.g. hikaru";
+  $("fetchHint").textContent = next === "lichess"
+    ? "Recent standard games come from the public Lichess API, straight from your browser."
+    : "Recent games come from the public chess.com API, straight from your browser.";
+  $("gameList").style.display = "none";
+}
+$("platChesscom").onclick = () => setPlatform("chesscom");
+$("platLichess").onclick = () => setPlatform("lichess");
+
+const esc = t => String(t).replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function showGames(recent, user, site){
+  const sel = $("gameList");
+  sel.innerHTML = `<option value="">— pick a game (${recent.length} most recent) —</option>` +
+    recent.map((g,i) => `<option value="${i}">${esc(g.label)}</option>`).join("");
+  sel.style.display = "block";
+  sel.onchange = () => {
+    if (sel.value === "") return;
+    const g = recent[+sel.value];
+    analyzePgn(g.pgn, g.title);
+  };
+  setStatus(`Found ${recent.length} recent ${site} games for ${user} — pick one to analyze.`);
+}
+
+async function fetchChesscom(user){
+  const archRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
+  if (archRes.status === 404) throw new Error(`no chess.com player named “${user}”`);
+  if (!archRes.ok) throw new Error("chess.com API returned " + archRes.status);
+  const {archives} = await archRes.json();
+  if (!archives || !archives.length) throw new Error("that player has no archived games");
+  const gamesRes = await fetch(archives[archives.length - 1]);
+  if (!gamesRes.ok) throw new Error("chess.com API returned " + gamesRes.status);
+  const {games} = await gamesRes.json();
+  const recent = (games || []).filter(g => g.pgn).slice(-20).reverse().map(g => ({
+    pgn: g.pgn,
+    title: `${g.white.username} vs ${g.black.username}`,
+    label: `${new Date(g.end_time * 1000).toISOString().slice(0,10)} · ` +
+      `${g.white.username} (${g.white.rating}) vs ${g.black.username} (${g.black.rating}) · ${g.time_class}`,
+  }));
+  if (!recent.length) throw new Error("no games found in the latest archive");
+  return recent;
+}
+
+async function fetchLichess(user){
+  const res = await fetch(
+    `https://lichess.org/api/games/user/${encodeURIComponent(user)}` +
+    `?max=30&finished=true&pgnInJson=true&clocks=false&evals=false`,
+    {headers: {"Accept": "application/x-ndjson"}});
+  if (res.status === 404) throw new Error(`no Lichess player named “${user}”`);
+  if (res.status === 429) throw new Error("Lichess rate limit — wait a minute and retry");
+  if (!res.ok) throw new Error("Lichess API returned " + res.status);
+  const name = side => side.user ? side.user.name
+    : (side.aiLevel ? "Stockfish level " + side.aiLevel : "Anonymous");
+  const recent = (await res.text()).split("\n").filter(Boolean)
+    .map(line => JSON.parse(line))
+    .filter(g => g.pgn && (!g.variant || g.variant === "standard"))
+    .slice(0, 20)
+    .map(g => {
+      const w = g.players.white, b = g.players.black;
+      return {
+        pgn: g.pgn,
+        title: `${name(w)} vs ${name(b)}`,
+        label: `${new Date(g.createdAt).toISOString().slice(0,10)} · ` +
+          `${name(w)} (${w.rating ?? "?"}) vs ${name(b)} (${b.rating ?? "?"}) · ${g.speed}`,
+      };
+    });
+  if (!recent.length) throw new Error("no finished standard games found for that player");
+  return recent;
+}
+
 $("fetchBtn").onclick = async () => {
-  const user = $("username").value.trim().toLowerCase();
-  if (!user){ setStatus("Enter a chess.com username first.", true); return; }
-  setStatus(`Fetching recent games for ${user}…`);
+  const user = $("username").value.trim();
+  const site = platform === "lichess" ? "Lichess" : "chess.com";
+  if (!user){ setStatus(`Enter a ${site} username first.`, true); return; }
+  setStatus(`Fetching recent ${site} games for ${user}…`);
   try {
-    const archRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
-    if (archRes.status === 404) throw new Error(`no chess.com player named “${user}”`);
-    if (!archRes.ok) throw new Error("chess.com API returned " + archRes.status);
-    const {archives} = await archRes.json();
-    if (!archives || !archives.length) throw new Error("that player has no archived games");
-    const gamesRes = await fetch(archives[archives.length - 1]);
-    if (!gamesRes.ok) throw new Error("chess.com API returned " + gamesRes.status);
-    const {games} = await gamesRes.json();
-    const recent = (games || []).filter(g => g.pgn).slice(-20).reverse();
-    if (!recent.length) throw new Error("no games found in the latest archive");
-    const sel = $("gameList");
-    sel.innerHTML = `<option value="">— pick a game (${recent.length} most recent) —</option>` +
-      recent.map((g,i) => {
-        const d = new Date(g.end_time * 1000).toISOString().slice(0,10);
-        return `<option value="${i}">${d} · ${g.white.username} (${g.white.rating}) vs ` +
-          `${g.black.username} (${g.black.rating}) · ${g.time_class}</option>`;
-      }).join("");
-    sel.style.display = "block";
-    sel.onchange = () => {
-      if (sel.value === "") return;
-      const g = recent[+sel.value];
-      analyzePgn(g.pgn, `${g.white.username} vs ${g.black.username}`);
-    };
-    setStatus(`Found ${recent.length} recent games for ${user} — pick one to analyze.`);
+    const recent = platform === "lichess"
+      ? await fetchLichess(user) : await fetchChesscom(user.toLowerCase());
+    showGames(recent, user, site);
   } catch(e){
     setStatus("Fetch failed: " + e.message + ". You can still paste a PGN.", true);
   }
@@ -750,7 +832,9 @@ $("fetchBtn").onclick = async () => {
 $("username").addEventListener("keydown", e => { if (e.key === "Enter") $("fetchBtn").click(); });
 
 renderBoard();
-if (new URLSearchParams(location.search).get("sample") === "1") analyzePgn(SAMPLE_PGN, "the sample game");
+const params = new URLSearchParams(location.search);
+if (params.get("platform") === "lichess") setPlatform("lichess");
+if (params.get("sample") === "1") analyzePgn(SAMPLE_PGN, "the sample game");
 </script>
 </body>
 </html>
